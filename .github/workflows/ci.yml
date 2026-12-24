@@ -5,8 +5,10 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # 24.04: setup-python still ships 3.9 there (Wormhole's minimum).
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.12", "3.13"]
     steps:
