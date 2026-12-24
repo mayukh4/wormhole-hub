@@ -1,0 +1,8 @@
+name: Feature request
+description: Something Wormhole should do
+body:
+  - type: textarea
+    attributes:
+      label: What do you want to do, and why?
+    validations:
+      required: true

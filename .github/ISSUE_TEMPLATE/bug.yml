@@ -1,0 +1,18 @@
+name: Bug report
+description: Something doesn't work
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Output of `wormhole doctor`
+      render: text
+  - type: input
+    attributes:
+      label: Distribution and desktop
+      placeholder: Ubuntu 24.04, GNOME 46
+    validations:
+      required: true
