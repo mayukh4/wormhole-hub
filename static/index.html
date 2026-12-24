@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#17181b">
+<title>Wormhole</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317181b'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23a8a59e' stroke-width='2'/%3E%3Ccircle cx='19' cy='16' r='4' fill='%23e8a13a'/%3E%3C/svg%3E">
+<link rel="preload" href="/static/vendor/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/vendor/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/hub.css">
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginView" class="login hidden">
+  <form id="loginForm" class="login-form">
+    <svg class="mark mark-lg" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.25"/><circle cx="19" cy="16" r="8.25"/><circle cx="21.5" cy="16" r="3" class="mark-core"/></svg>
+    <h1 class="login-host" id="loginHost">Wormhole</h1>
+    <p class="login-sub">Remote console</p>
+    <label class="field">
+      <span class="field-label">Passcode</span>
+      <input id="passcode" type="password" autocomplete="current-password" required autofocus>
+    </label>
+    <button class="btn primary block" type="submit">Unlock</button>
+    <p id="loginError" class="login-error" role="alert"></p>
+  </form>
+</div>
+
+<!-- App -->
+<main id="appView" class="app hidden">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.25"/><circle cx="19" cy="16" r="8.25"/><circle cx="21.5" cy="16" r="3" class="mark-core"/></svg>
+      <span id="brandTitle" class="brand-host"><b id="hostNameSmall"></b></span>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="nav-tab active" data-tab="overview" role="tab">Overview</button>
+      <button id="navHomeTab" class="nav-tab hidden" data-tab="home" role="tab">Home</button>
+      <button id="navDesktopTab" class="nav-tab" data-tab="desktop" role="tab">Desktop<span class="tab-led" aria-hidden="true"></span></button>
+      <button id="navTerminalTab" class="nav-tab" data-tab="terminal" role="tab">Terminal<span class="tab-led" aria-hidden="true"></span></button>
+      <button id="navServicesTab" class="nav-tab" data-tab="services" role="tab">Services</button>
+      <button class="nav-tab" data-tab="files" role="tab">Files</button>
+      <button id="navAudioTab" class="nav-tab hidden" data-tab="audio" role="tab">Audio</button>
+    </nav>
+
+    <div class="topbar-end">
+      <span id="connectionPill" class="link-mode">Online</span>
+      <button id="logoutBtn" class="btn ghost icon" title="Log out" aria-label="Log out">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- OVERVIEW -->
+  <section id="view-overview" class="view view-scroll">
+    <div class="ov">
+      <header class="ov-head">
+        <h1 id="ovHost" class="host-name"></h1>
+        <dl class="host-facts">
+          <div><dt>System</dt><dd id="ovOsTag">—</dd></div>
+          <div><dt>Kernel</dt><dd id="ovKernel" class="mono">—</dd></div>
+          <div><dt>Up</dt><dd id="ovUptime">—</dd></div>
+          <div><dt>Load <span class="dim">1, 5, 15 min</span></dt><dd id="ovLoad">—</dd></div>
+        </dl>
+      </header>
+
+      <section class="ov-meters" aria-label="Live telemetry">
+        <div class="meters-head">
+          <span>Live</span>
+          <span class="meters-span">Last 90 seconds</span>
+        </div>
+        <div class="meter">
+          <div class="meter-label"><span class="meter-name">Processor</span><span id="ovCpuTemp" class="meter-aux">—</span></div>
+          <div id="ovCpuVal" class="readout">—</div>
+          <svg id="ovCpuSpark" class="trace" aria-hidden="true"></svg>
+          <div id="ovCpuSub" class="meter-detail">—</div>
+        </div>
+        <div class="meter">
+          <div class="meter-label"><span class="meter-name">Memory</span><span id="ovSwapBadge" class="meter-aux">—</span></div>
+          <div id="ovMemVal" class="readout">—</div>
+          <svg id="ovMemSpark" class="trace" aria-hidden="true"></svg>
+          <div id="ovMemSub" class="meter-detail">—</div>
+        </div>
+        <div class="meter">
+          <div class="meter-label"><span class="meter-name">Graphics</span><span id="ovGpuTemp" class="meter-aux">—</span></div>
+          <div id="ovGpuVal" class="readout">—</div>
+          <svg id="ovGpuSpark" class="trace" aria-hidden="true"></svg>
+          <div id="ovGpuSub" class="meter-detail">—</div>
+        </div>
+        <div class="meter">
+          <div class="meter-label"><span class="meter-name">Network</span><span id="ovNetUp" class="meter-aux">—</span></div>
+          <div id="ovNetVal" class="readout">—</div>
+          <svg id="ovNetSpark" class="trace" aria-hidden="true"></svg>
+          <div id="ovNetTotal" class="meter-detail">—</div>
+        </div>
+      </section>
+
+      <section class="ov-storage" aria-label="Storage">
+        <div class="block-head">
+          <h2>Storage</h2>
+          <span id="ovNvmeTemp" class="block-aux">—</span>
+        </div>
+        <div id="ovDisksList" class="disks"></div>
+      </section>
+
+      <aside class="ov-rail">
+        <nav class="launch" aria-label="Open">
+          <button id="ovOpenDesktopBtn" class="launch-row launch-primary">
+            <span class="launch-title">Open desktop</span>
+            <span id="ovDesktopSub" class="launch-sub">Your Linux desktop in this tab</span>
+            <span id="ovDesktopPill" class="state off">Checking</span>
+          </button>
+          <button id="ovOpenHomeBtn" class="launch-row hidden">
+            <span class="launch-title">Home</span>
+            <span class="launch-sub">Home Assistant lights, switches, sensors</span>
+            <svg class="ic launch-go" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <button id="ovOpenTermBtn" class="launch-row">
+            <span class="launch-title">Terminal</span>
+            <span class="launch-sub">Shell in your home folder</span>
+            <svg class="ic launch-go" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <button id="ovOpenFilesBtn" class="launch-row">
+            <span class="launch-title">Files</span>
+            <span class="launch-sub">Browse, upload, preview</span>
+            <svg class="ic launch-go" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </nav>
+
+        <section class="rail-block">
+          <div class="block-head">
+            <h2>Desktop engine</h2>
+            <button id="ovEnsureDesktopBtn" class="btn link">Repair</button>
+          </div>
+          <dl id="ovDesktopDetails" class="facts"></dl>
+        </section>
+
+        <section class="rail-block">
+          <div class="block-head"><h2>Addresses</h2><span class="block-aux">Click to copy</span></div>
+          <div id="ovAddresses" class="endpoints"></div>
+        </section>
+
+        <section class="rail-block">
+          <div class="block-head">
+            <h2>Containers</h2>
+            <button id="ovGotoServicesBtn" class="btn link">Manage</button>
+          </div>
+          <div id="ovDockerSummary" class="glance"></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- HOME (Home Assistant). A custom panel from ~/.config/wormhole/custom/home.js replaces the built-in one. -->
+  <section id="view-home" class="view view-scroll hidden">
+    <div id="homeHost"></div>
+  </section>
+
+  <!-- AUDIO (experimental) -->
+  <section id="view-audio" class="view view-scroll hidden">
+    <wormhole-audio id="audioPanel"></wormhole-audio>
+  </section>
+
+  <!-- DESKTOP -->
+  <section id="view-desktop" class="view view-bleed hidden">
+    <div class="strip">
+      <div class="strip-group">
+        <span id="deskStatusPill" class="state off">Disconnected</span>
+        <button id="deskConnectBtn" class="btn sm primary">Connect</button>
+        <button id="deskDisconnectBtn" class="btn sm hidden">Disconnect</button>
+        <span class="strip-rule" aria-hidden="true"></span>
+        <select id="deskResSelect" class="select sm" title="Display resolution" aria-label="Display resolution">
+          <option value="auto">Fit to window</option>
+          <option value="1280x720">1280 × 720</option>
+          <option value="1440x900">1440 × 900</option>
+          <option value="1920x1080">1920 × 1080</option>
+        </select>
+      </div>
+
+      <div class="strip-group">
+        <button id="deskAudioBtn" class="btn sm ghost toggle active" title="Desktop audio">Audio on</button>
+
+        <div id="deskKeysDropdown" class="dropdown">
+          <button id="deskKeysBtn" class="btn sm ghost" aria-haspopup="menu">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M6 10h1m3 0h1m3 0h1m3 0h1M7 14h10"/></svg>
+            Send keys
+          </button>
+          <div class="dropdown-menu" role="menu">
+            <button class="dropdown-item" data-keys="super">App launcher <kbd>Super</kbd></button>
+            <button class="dropdown-item" data-keys="terminal">Open terminal <kbd>Ctrl Alt T</kbd></button>
+            <button class="dropdown-item" data-keys="alttab">Switch window <kbd>Alt Tab</kbd></button>
+            <button class="dropdown-item" data-keys="altf4">Close window <kbd>Alt F4</kbd></button>
+            <button class="dropdown-item" data-keys="ctrlc">Copy or interrupt <kbd>Ctrl C</kbd></button>
+            <button class="dropdown-item" data-keys="ctrlv">Paste <kbd>Ctrl V</kbd></button>
+            <button class="dropdown-item" data-keys="escape">Escape <kbd>Esc</kbd></button>
+          </div>
+        </div>
+
+        <button id="deskClipBtn" class="btn sm ghost" title="Share clipboard text with the desktop">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="1.5"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/></svg>
+          Clipboard
+        </button>
+        <button id="deskFullscreenBtn" class="btn sm ghost icon" title="Fullscreen" aria-label="Fullscreen">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="desktopStage" class="desktop-stage">
+      <div id="desktopCanvasHost" class="desktop-canvas-host" tabindex="0"></div>
+
+      <button id="deskExitFsBtn" class="btn sm desktop-fs-exit">Exit fullscreen</button>
+
+      <div id="deskClipPanel" class="popover clip-panel hidden">
+        <div class="popover-head">
+          <strong>Clipboard</strong>
+          <button id="deskClipCloseBtn" class="btn ghost icon sm" aria-label="Close">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <textarea id="deskClipText" spellcheck="false" placeholder="Paste text to send to the desktop. Text you copy there shows up here."></textarea>
+        <div class="popover-foot">
+          <button id="deskClipCopyLocalBtn" class="btn sm">Copy here</button>
+          <button id="deskClipSendBtn" class="btn sm primary">Send to desktop</button>
+        </div>
+      </div>
+
+      <div id="deskOverlay" class="desktop-overlay">
+        <div class="desk-intro">
+          <svg class="desk-glyph" viewBox="0 0 120 80" aria-hidden="true"><rect x="1" y="1" width="118" height="66" rx="2"/><path d="M44 79h32M60 67v12"/><path class="desk-glyph-bar" d="M1 9h118"/></svg>
+          <h2 id="deskOverlayTitle">Desktop</h2>
+          <p id="deskOverlayMsg">Streams this machine&rsquo;s desktop into the tab. Mouse, keyboard, audio and clipboard pass through.</p>
+          <dl id="deskEngineFacts" class="facts facts-inline"></dl>
+          <div class="desk-intro-acts">
+            <button id="deskOverlayConnectBtn" class="btn primary">Connect</button>
+            <button id="deskOverlayFixBtn" class="btn">Repair services</button>
+          </div>
+          <p class="desk-hint">While connected, keys you type go to the desktop. Use Send keys for shortcuts your browser keeps.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TERMINAL -->
+  <section id="view-terminal" class="view view-bleed hidden">
+    <div class="strip">
+      <div class="strip-group">
+        <span id="termStatusPill" class="state off">Disconnected</span>
+        <span id="termCwdTag" class="strip-path mono" title="Working folder">~</span>
+        <span class="strip-rule" aria-hidden="true"></span>
+        <button id="termReconnectBtn" class="btn sm ghost">Reconnect</button>
+        <button id="termClearBtn" class="btn sm ghost">Clear</button>
+        <button id="termCtrlCBtn" class="btn sm ghost" title="Send Ctrl+C">Interrupt</button>
+      </div>
+      <div class="strip-group">
+        <div class="chips" aria-label="Run a command">
+          <button class="chip-btn" data-cmd="fastfetch || uname -a">sysinfo</button>
+          <button class="chip-btn" data-cmd="df -h">df -h</button>
+          <button class="chip-btn" data-cmd="free -h">free -h</button>
+          <button class="chip-btn" data-cmd="docker ps">docker ps</button>
+          <button class="chip-btn" data-cmd="tailscale status">tailscale status</button>
+        </div>
+        <span class="strip-rule" aria-hidden="true"></span>
+        <div class="stepper" aria-label="Font size">
+          <button id="termFontDown" class="btn sm ghost icon" title="Smaller text" aria-label="Smaller text">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>
+          </button>
+          <span id="termFontSize" class="stepper-val">13.5</span>
+          <button id="termFontUp" class="btn sm ghost icon" title="Larger text" aria-label="Larger text">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="term-well"><div id="termMount" class="term-mount"></div></div>
+  </section>
+
+  <!-- SERVICES -->
+  <section id="view-services" class="view view-fill hidden">
+    <div class="frame svc">
+      <div class="frame-head">
+        <div class="segmented" role="tablist">
+          <button class="subtab active" data-subtab="docker" role="tab">Containers <span id="svcCountDocker" class="seg-count"></span></button>
+          <button class="subtab" data-subtab="systemd" role="tab">Services <span id="svcCountSystemd" class="seg-count"></span></button>
+          <button class="subtab" data-subtab="processes" role="tab">Processes <span id="svcCountProc" class="seg-count"></span></button>
+        </div>
+        <div class="frame-tools">
+          <label class="search">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="svcSearch" type="search" placeholder="Filter" aria-label="Filter">
+          </label>
+          <select id="procSortSelect" class="select sm hidden" aria-label="Sort processes">
+            <option value="cpu">By CPU</option>
+            <option value="mem">By memory</option>
+          </select>
+          <button id="svcRefreshBtn" class="btn sm ghost icon" title="Refresh" aria-label="Refresh">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="subview-docker" class="frame-body">
+        <div class="table-head svc-cols-docker">
+          <span></span><span>Container</span><span>Status</span><span class="hide-md">Ports</span><span></span>
+        </div>
+        <div id="dockerList" class="rows"></div>
+      </div>
+
+      <div id="subview-systemd" class="frame-body hidden">
+        <h3 class="group-title">Your services <span class="dim">Start, stop and restart</span></h3>
+        <div id="userServicesList" class="rows"></div>
+        <h3 class="group-title">System services <span class="dim">Status and logs</span></h3>
+        <div id="systemServicesList" class="rows"></div>
+      </div>
+
+      <div id="subview-processes" class="frame-body hidden">
+        <table class="proc-table">
+          <thead>
+            <tr>
+              <th class="num">PID</th>
+              <th>User</th>
+              <th class="num">CPU</th>
+              <th class="num">Memory</th>
+              <th class="num hide-sm">RSS</th>
+              <th>Command</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="procTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- FILES -->
+  <section id="view-files" class="view view-fill hidden">
+    <div id="filesLayout" class="frame files">
+      <aside class="places">
+        <h2 class="places-title">Places</h2>
+        <div id="placesList"></div>
+      </aside>
+
+      <section id="browserPane" class="browser">
+        <div class="browser-head">
+          <nav id="breadcrumbs" class="crumbs" aria-label="Folder path"></nav>
+          <div class="tools">
+            <label class="search">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+              <input id="searchInput" type="search" placeholder="Filter this folder" aria-label="Filter this folder">
+            </label>
+            <span class="tools-rule" aria-hidden="true"></span>
+            <button id="uploadBtn" class="btn sm primary">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 16V4m-4.5 4.5L12 4l4.5 4.5M5 20h14"/></svg>
+              Upload
+            </button>
+            <button id="folderBtn" class="btn sm">Upload folder</button>
+            <button id="newFolderBtn" class="btn sm">New folder</button>
+            <span class="tools-rule" aria-hidden="true"></span>
+            <button id="openTermHereBtn" class="btn sm ghost icon" title="Open a terminal in this folder" aria-label="Open a terminal in this folder">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M5 8l4 4-4 4M12 17h7"/></svg>
+            </button>
+            <button id="viewToggleBtn" class="btn sm ghost icon" title="Switch layout" aria-label="Switch layout">
+              <span id="viewToggleText" class="vt-icon"></span>
+            </button>
+            <button id="trashBtn" class="btn sm ghost" title="Trash">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg>
+              <span id="trashCountBadge" class="count hidden">0</span>
+            </button>
+            <button id="filesRefreshBtn" class="btn sm ghost icon" title="Refresh" aria-label="Refresh">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="listHead" class="list-head">
+          <label class="check-wrap" title="Select all"><input id="selectAllCheckbox" type="checkbox" aria-label="Select all"><span class="custom-check"></span></label>
+          <button id="sortNameBtn" class="sort-th active"><span>Name</span><span class="sort-arrow">↑</span></button>
+          <button id="sortSizeBtn" class="sort-th num"><span>Size</span><span class="sort-arrow"></span></button>
+          <button id="sortDateBtn" class="sort-th hide-sm"><span>Modified</span><span class="sort-arrow"></span></button>
+          <span></span>
+        </div>
+        <div id="fileList" class="file-list"></div>
+
+        <div id="dropZone" class="dropzone" aria-hidden="true">
+          <div class="dropzone-inner">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 16V4m-4.5 4.5L12 4l4.5 4.5M5 20h14"/></svg>
+            <strong>Drop to upload</strong>
+            <span id="dropTarget" class="mono">here</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="transfers">
+        <div class="block-head">
+          <h2>Transfers <span id="transferCount" class="dim">0</span></h2>
+          <button id="transfersClearBtn" class="btn link">Clear finished</button>
+        </div>
+        <div id="transfers" class="transfers-list"></div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<input id="fileInput" type="file" multiple hidden>
+<input id="folderInput" type="file" webkitdirectory multiple hidden>
+
+<!-- Batch bar -->
+<div id="batchBar" class="batch-bar hidden" role="toolbar" aria-label="Selection">
+  <span class="batch-count"><b id="batchCountNum">0</b> selected <span id="batchSize" class="dim"></span></span>
+  <span class="tools-rule" aria-hidden="true"></span>
+  <button id="batchDownloadBtn" class="btn sm ghost">Download zip</button>
+  <button id="batchMoveBtn" class="btn sm ghost">Move</button>
+  <button id="batchDeleteBtn" class="btn sm ghost danger">Move to trash</button>
+  <button id="batchClearBtn" class="btn sm ghost icon" title="Clear selection" aria-label="Clear selection">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+</div>
+
+<!-- Preview -->
+<div id="previewModal" class="overlay">
+  <div class="dialog dialog-wide" role="dialog" aria-labelledby="previewTitle">
+    <div class="dialog-head">
+      <div class="dialog-title">
+        <h3 id="previewTitle">Preview</h3>
+        <span id="previewMeta" class="dialog-meta"></span>
+      </div>
+      <div class="dialog-acts">
+        <button id="previewWrapBtn" class="btn sm ghost hidden">Wrap lines</button>
+        <button id="previewCopyBtn" class="btn sm ghost hidden">Copy</button>
+        <button id="previewDownloadBtn" class="btn sm">Download</button>
+        <button id="previewCloseBtn" class="btn sm ghost icon" aria-label="Close">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="preview-body">
+      <button id="previewPrevBtn" class="preview-nav prev" aria-label="Previous file"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div id="previewContent" class="preview-content"></div>
+      <button id="previewNextBtn" class="preview-nav next" aria-label="Next file"><svg class="ic" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<!-- Trash -->
+<div id="trashModal" class="overlay">
+  <div class="dialog" role="dialog" aria-label="Trash">
+    <div class="dialog-head">
+      <div class="dialog-title"><h3>Trash</h3><span class="dialog-meta">Restore items or delete them for good</span></div>
+      <div class="dialog-acts">
+        <button id="emptyTrashBtn" class="btn sm danger">Empty trash</button>
+        <button id="closeTrashBtn" class="btn sm ghost icon" aria-label="Close">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="trashList" class="dialog-body rows"></div>
+  </div>
+</div>
+
+<!-- Logs -->
+<div id="logsModal" class="overlay">
+  <div class="dialog dialog-wide" role="dialog" aria-labelledby="logsModalTitle">
+    <div class="dialog-head">
+      <div class="dialog-title"><h3 id="logsModalTitle">Logs</h3><span id="logsModalMeta" class="dialog-meta"></span></div>
+      <div class="dialog-acts">
+        <button id="logsRefreshBtn" class="btn sm ghost">Refresh</button>
+        <button id="logsCloseBtn" class="btn sm ghost icon" aria-label="Close">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <pre id="logsPre" class="log-pre"></pre>
+  </div>
+</div>
+
+<div id="toasts" class="toast-stack" aria-live="polite"></div>
+
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script type="module" src="/static/home.js"></script>
+<script type="module" src="/static/audio.js"></script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

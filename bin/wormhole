@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# wormhole: manage the Wormhole dashboard on this machine.
+set -euo pipefail
+USER="${USER:-$(id -un)}"
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+APP_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
+CONFIG_FILE="${WORMHOLE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/wormhole/config.json}"
+PY="$APP_DIR/.venv/bin/python"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+[[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+
+if [[ -t 1 ]]; then B=$'\e[1m'; G=$'\e[32m'; A=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B='' G='' A='' R='' N=''; fi
+good() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+bad()  { printf '  %s✗%s %s\n' "$R" "$N" "$*"; FAILED=1; }
+meh()  { printf '  %s!%s %s\n' "$A" "$N" "$*"; }
+FAILED=0
+
+usage() {
+  cat <<'EOF'
+wormhole: manage the Wormhole dashboard on this machine
+
+  wormhole status              Is it running, where to open it, which features are on
+  wormhole url                 Print the addresses to open
+  wormhole doctor              Check everything and say how to fix what is broken
+  wormhole logs [-f]           Recent log lines (-f to follow)
+  wormhole restart | stop | start
+  wormhole passcode            Choose a new passcode (signs everyone out)
+  wormhole enable FEATURE      Turn on and set up: desktop, home-assistant, audio, terminal, services
+  wormhole disable FEATURE     Turn a feature off (nothing is uninstalled)
+  wormhole update              Get the latest version and restart
+  wormhole uninstall           Remove the service and this install (keeps your files and config)
+EOF
+}
+
+cfg() { # cfg get KEY | cfg set KEY JSON
+  "$PY" - "$CONFIG_FILE" "$@" <<'PY'
+import json, os, sys
+from pathlib import Path
+path, op, key = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+cfg = json.loads(path.read_text()) if path.is_file() else {}
+if op == "get":
+    node = cfg
+    try:
+        for part in key.split("."):
+            node = node[part]
+    except (KeyError, TypeError):
+        sys.exit(0)
+    print(json.dumps(node) if isinstance(node, (dict, list, bool)) else node)
+else:
+    node = cfg
+    *parents, leaf = key.split(".")
+    for p in parents:
+        node = node.setdefault(p, {})
+    node[leaf] = json.loads(sys.argv[4])
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+PY
+}
+
+port() { local p; p="$(cfg get port 2>/dev/null || true)"; echo "${p:-5001}"; }
+
+urls() {
+  local p lan ts
+  p="$(port)"
+  lan="$(ip -4 route get 192.0.2.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
+  ts="$(command -v tailscale >/dev/null && tailscale ip -4 2>/dev/null | head -1 || true)"
+  echo "http://${lan:-localhost}:$p   (this network)"
+  [[ -n "$ts" ]] && echo "http://$ts:$p   (Tailscale)"
+  local https; https="$(cfg get tailscale_https 2>/dev/null || true)"
+  [[ -n "$https" ]] && echo "$https   (Tailscale, HTTPS)"
+  return 0
+}
+
+feature_key() {
+  case "$1" in
+    desktop|terminal|services|audio) echo "$1" ;;
+    home-assistant|home_assistant|ha) echo home_assistant ;;
+    *) echo "Unknown feature: $1 (desktop, home-assistant, audio, terminal, services)" >&2; exit 2 ;;
+  esac
+}
+
+cmd_status() {
+  if systemctl --user is-active -q wormhole.service; then
+    printf '%sWormhole is running%s (version %s)\n' "$G$B" "$N" "$(grep -m1 '^VERSION' "$APP_DIR/server.py" | cut -d'"' -f2)"
+  else
+    printf '%sWormhole is not running.%s Start it: wormhole start   Why: wormhole logs\n' "$R$B" "$N"
+  fi
+  urls | sed 's/^/  /'
+  printf '  Features: '
+  "$PY" - "$CONFIG_FILE" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+defaults = {"terminal": True, "services": True, "desktop": False, "home_assistant": False, "audio": False}
+f = {k: bool((cfg.get("features") or {}).get(k, v)) for k, v in defaults.items()}
+print(", ".join(f"{k.replace('_', '-')} {'on' if v else 'off'}" for k, v in f.items()))
+PY
+}
+
+cmd_doctor() {
+  echo "${B}Wormhole doctor${N}"
+  [[ -f "$CONFIG_FILE" ]] && good "Config: $CONFIG_FILE" || bad "No config. Run install.sh"
+  [[ -n "$(cfg get password_hash 2>/dev/null)" ]] && good "Passcode is set" || bad "No passcode. Fix: wormhole passcode"
+  if systemctl --user is-active -q wormhole.service; then good "Service is running"; else bad "Service is stopped. Fix: wormhole start, then wormhole logs"; fi
+  if curl -fsS -m 3 -o /dev/null "http://127.0.0.1:$(port)/api/status"; then good "Answers on port $(port)"; else bad "Nothing answers on port $(port)"; fi
+  [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]] && good "Starts at boot (linger on)" || meh "Stops when you log out. Fix: sudo loginctl enable-linger $USER"
+
+  if [[ "$(cfg get features.desktop 2>/dev/null)" == true ]]; then
+    echo "${B}Desktop${N}"
+    if (exec 3<>/dev/tcp/127.0.0.1/4822) 2>/dev/null; then good "Stream relay (guacd) on 127.0.0.1:4822"
+    else bad "Stream relay (guacd) is down. Fix: docker start wormhole-guacd (or: wormhole enable desktop)"; fi
+    local mode; mode="$(cfg get desktop.mode 2>/dev/null || true)"
+    case "${mode:-auto}" in
+      gnome|auto)
+        if command -v grdctl >/dev/null; then
+          systemctl --user is-active -q gnome-remote-desktop.service && good "GNOME Remote Desktop is running" \
+            || bad "GNOME Remote Desktop is stopped. Fix: systemctl --user start gnome-remote-desktop"
+          grdctl status 2>/dev/null | grep -q "Status: enabled" && good "RDP is enabled" || bad "RDP is disabled. Fix: wormhole enable desktop"
+          local locked
+          locked="$(gdbus call --session --dest org.gnome.ScreenSaver --object-path /org/gnome/ScreenSaver --method org.gnome.ScreenSaver.GetActive 2>/dev/null || true)"
+          [[ "$locked" == *true* ]] && meh "The screen is locked: GNOME won't share it. Unlock it once, or turn off the lock: gsettings set org.gnome.desktop.screensaver lock-enabled false"
+          loginctl list-sessions --no-legend 2>/dev/null | grep -q "$USER" || meh "Nobody is logged in to the desktop. Turn on automatic login so a session exists after reboot."
+        else
+          bad "No grdctl (GNOME Remote Desktop). Fix: wormhole enable desktop"
+        fi ;;
+      rdp)
+        local h p; h="$(cfg get desktop.host)"; p="$(cfg get desktop.port)"
+        (exec 3<>"/dev/tcp/${h:-127.0.0.1}/${p:-3389}") 2>/dev/null && good "RDP server on ${h:-127.0.0.1}:${p:-3389}" \
+          || bad "No RDP server on ${h:-127.0.0.1}:${p:-3389}. Fix: sudo systemctl restart xrdp" ;;
+      vnc)
+        local h p; h="$(cfg get desktop.host)"; p="$(cfg get desktop.port)"
+        (exec 3<>"/dev/tcp/${h:-127.0.0.1}/${p:-5900}") 2>/dev/null && good "VNC server on ${h:-127.0.0.1}:${p:-5900}" \
+          || bad "No VNC server on ${h:-127.0.0.1}:${p:-5900}. Start it (e.g. x11vnc or wayvnc)." ;;
+    esac
+  fi
+
+  if [[ "$(cfg get features.home_assistant 2>/dev/null)" == true ]]; then
+    echo "${B}Home Assistant${N}"
+    local url; url="$(cfg get home_assistant.url 2>/dev/null)"; url="${url:-http://127.0.0.1:8123}"
+    curl -fsS -m 3 -o /dev/null "$url/manifest.json" && good "Reachable at $url" || bad "Not reachable at $url. If it runs in Docker: docker start homeassistant"
+    [[ -n "$(cfg get home_assistant.token 2>/dev/null)" ]] && good "Token saved" || meh "No token yet: open the Home tab and paste a long-lived access token"
+  fi
+
+  if [[ "$(cfg get features.audio 2>/dev/null)" == true ]]; then
+    echo "${B}Audio${N}"
+    command -v wpctl >/dev/null || command -v pactl >/dev/null && good "Sound server tools found" || bad "No wpctl or pactl"
+    command -v playerctl >/dev/null && good "playerctl found" || meh "No playerctl: install it to control players"
+    command -v bluetoothctl >/dev/null && good "bluetoothctl found" || meh "No bluetoothctl: install bluez for Bluetooth speakers"
+  fi
+  echo
+  [[ $FAILED -eq 0 ]] && echo "${G}All good.${N}" || { echo "${R}Something needs fixing (see above).${N}"; return 1; }
+}
+
+cmd_passcode() {
+  local pass confirm
+  if [[ -n "${WORMHOLE_PASSCODE:-}" ]]; then pass="$WORMHOLE_PASSCODE"
+  else
+    read -r -s -p "New passcode (8+ characters): " pass; echo
+    read -r -s -p "Again: " confirm; echo
+    [[ "$pass" == "$confirm" ]] || { echo "They don't match." >&2; exit 1; }
+  fi
+  [[ ${#pass} -ge 8 ]] || { echo "Too short." >&2; exit 1; }
+  local hash; hash="$(WORMHOLE_PASSCODE="$pass" "$PY" -c 'import os; from werkzeug.security import generate_password_hash; print(generate_password_hash(os.environ["WORMHOLE_PASSCODE"]))')"
+  cfg set password_hash "\"$hash\""
+  cfg set secret_key "\"$("$PY" -c 'import secrets; print(secrets.token_hex(32))')\""
+  systemctl --user restart wormhole.service
+  echo "Passcode changed. Everyone was signed out."
+}
+
+cmd_update() {
+  [[ -d "$APP_DIR/.git" ]] || { echo "$APP_DIR is not a git checkout; reinstall with install.sh." >&2; exit 1; }
+  git -C "$APP_DIR" pull --ff-only
+  "$PY" -m pip install -q -r "$APP_DIR/requirements.txt"
+  sed -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@PORT@|$(port)|g" "$APP_DIR/contrib/wormhole.service" >"${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/wormhole.service"
+  systemctl --user daemon-reload
+  systemctl --user restart wormhole.service
+  echo "Updated to $(git -C "$APP_DIR" log -1 --format='%h %s')"
+}
+
+cmd_uninstall() {
+  read -r -p "Remove the Wormhole service and $APP_DIR? Your files and $CONFIG_FILE stay. [y/N] " yn
+  [[ "${yn,,}" == y* ]] || exit 0
+  systemctl --user disable --now wormhole.service 2>/dev/null || true
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/wormhole.service" "$HOME/.local/bin/wormhole"
+  systemctl --user daemon-reload
+  if docker inspect wormhole-guacd >/dev/null 2>&1; then docker rm -f wormhole-guacd >/dev/null && echo "Removed the wormhole-guacd container."; fi
+  echo "Home Assistant (if installed) is left running: docker rm -f homeassistant to remove it."
+  rm -rf "$APP_DIR"
+  echo "Wormhole is uninstalled. Delete $(dirname "$CONFIG_FILE") too to forget the passcode and tokens."
+}
+
+case "${1:-status}" in
+  status) cmd_status ;;
+  url|urls) urls ;;
+  doctor) cmd_doctor ;;
+  logs) shift; journalctl --user -u wormhole.service -n 80 --no-pager "$@" ;;
+  restart|stop|start) systemctl --user "$1" wormhole.service; [[ "$1" == stop ]] || cmd_status ;;
+  passcode|password) cmd_passcode ;;
+  enable)
+    key="$(feature_key "${2:?Which feature? desktop, home-assistant, audio, terminal, services}")"
+    case "$key" in
+      desktop|home_assistant|audio) "$APP_DIR/install.sh" --only "${key/_/-}" "${@:3}" ;;
+      *) cfg set "features.$key" true; systemctl --user restart wormhole.service; echo "$key is on." ;;
+    esac ;;
+  disable)
+    key="$(feature_key "${2:?Which feature?}")"
+    cfg set "features.$key" false; systemctl --user restart wormhole.service; echo "${key/_/-} is off." ;;
+  update) cmd_update ;;
+  uninstall) cmd_uninstall ;;
+  -h|--help|help) usage ;;
+  *) usage; exit 2 ;;
+esac

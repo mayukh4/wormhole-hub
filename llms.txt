@@ -1,0 +1,13 @@
+# Wormhole
+
+> Self-hosted web dashboard for any Linux machine: remote desktop in the browser (GNOME Remote Desktop, xrdp or VNC through Apache Guacamole), web terminal, file manager with folder upload, systemd/Docker/process manager, live system stats, and an optional Home Assistant dashboard. One-command install; MIT licensed.
+
+Install: `curl -fsSL https://raw.githubusercontent.com/mayukh4/wormhole-hub/main/install.sh | bash`
+
+- [README](https://github.com/mayukh4/wormhole-hub/blob/main/README.md): features, install, FAQ
+- [Agent install guide](https://raw.githubusercontent.com/mayukh4/wormhole-hub/main/docs/agents/install.md): step-by-step install for AI agents
+- [Custom Home panel](https://raw.githubusercontent.com/mayukh4/wormhole-hub/main/docs/custom-home.md): API and contract for building a custom Home Assistant panel
+- [Remote desktop](https://github.com/mayukh4/wormhole-hub/blob/main/docs/desktop.md)
+- [Home Assistant](https://github.com/mayukh4/wormhole-hub/blob/main/docs/home-assistant.md)
+- [Configuration](https://github.com/mayukh4/wormhole-hub/blob/main/docs/configuration.md)
+- [Code notes for agents](https://github.com/mayukh4/wormhole-hub/blob/main/AGENTS.md)
